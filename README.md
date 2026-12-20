@@ -41,12 +41,12 @@ Detection is **observation, not interception**: the original voice-assistant act
 | `--mode fn2` | Tap Fn twice (macOS Dictation, if its shortcut is Fn) |
 | `--mode cmd:<command>` | Run any shell command, e.g. `--mode 'cmd:open -a Superwhisper'` or `--mode 'cmd:shortcuts run "Toggle Dictation"'` |
 
-`<flags>` is a hex `CGEventFlags` mask for chords: `0x20000` Shift, `0x100000` Command, `0x80000` Option, `0x40000` Control, `0x800000` Fn. So ⇧⌘F1 is `key-tap:122:0x120000`:
+`<flags>` is a hex `CGEventFlags` mask for chords: `0x20000` Shift, `0x100000` Command, `0x80000` Option, `0x40000` Control, `0x800000` Fn. So ⇧⌘F1 is `key-tap:122:0x920000` (note the `0x800000` — function keys need the Fn flag or app-level Carbon hotkeys won't match):
 
 ```sh
 ./detector.py --mode shift-cmd-f1                 # toggle-hold ⇧⌘F1
-./detector.py --mode 'key-tap:122:0x120000'       # tap ⇧⌘F1
-./detector.py --mode 'key-toggle:122:0x120000'    # same as shift-cmd-f1
+./detector.py --mode 'key-tap:122:0x920000'       # tap ⇧⌘F1
+./detector.py --mode 'key-toggle:122:0x920000'    # same as shift-cmd-f1
 ```
 
 Chord posting is exact: modifier `flagsChanged` events are sent around the key event and released afterwards, so no modifier is left stuck.

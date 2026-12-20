@@ -50,9 +50,12 @@ def post(action, kc, flags=0):
         logmsg(f"keypost {action} {kc} flags={flags:#x} FAILED: {r.stderr.strip()}")
 
 # named presets: mode -> (keycode, CGEventFlags)
+# NOTE: function keys (F1..F12) must carry kCGEventFlagMaskSecondaryFn (0x800000)
+# or Carbon RegisterEventHotKey (Electron globalShortcut, many apps) will not
+# match the chord. NSEventModifierFlagFunction is set on real F-key presses.
 PRESETS = {
     "opt-toggle":     (58,  0x80000),                  # Left Option, hold-to-talk
-    "shift-cmd-f1":   (122, 0x20000 | 0x100000),       # Shift+Command+F1
+    "shift-cmd-f1":   (122, 0x20000 | 0x100000 | 0x800000),  # Shift+Command+F1
 }
 
 class Detector:
