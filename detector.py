@@ -14,15 +14,19 @@ log it:
 This daemon tails that log (`/usr/bin/log stream`, predicate-filtered to
 bluetoothd) and fires an action on each detection. Actions:
 
-    --mode log               just record detections
-    --mode opt-toggle        toggle-hold Left Option (keycode 58) -- hold-to-talk
-                             dictation apps (Typeless/Superwhisper/Wispr style)
-    --mode key-toggle:<kc>   toggle-hold any keycode (e.g. key-toggle:59 = Ctrl)
-    --mode key-tap:<kc>      tap any keycode once per detection
-    --mode fn2               tap Fn twice (macOS Dictation toggle)
-    --mode cmd:<command>     run an arbitrary shell command per detection
+    --mode log                    just record detections
+    --mode opt-toggle             toggle-hold Left Option (keycode 58) -- hold-to-talk
+                                  dictation apps (Typeless/Superwhisper/Wispr style)
+    --mode shift-cmd-f1           toggle-hold Shift+Command+F1 (keycode 122)
+    --mode key-toggle:<kc>[:<flags>]   toggle-hold any keycode/chord
+    --mode key-tap:<kc>[:<flags>]      tap any keycode/chord once per detection
+    --mode fn2                    tap Fn twice (macOS Dictation toggle)
+    --mode cmd:<command>          run an arbitrary shell command per detection
 
-Keycodes: 58/61 Option, 59/62 Control, 56/60 Command, 63 Fn, 105 F13.
+Keycodes: 58/61 Option, 59/62 Control, 55/54 Command, 56/60 Shift, 63 Fn,
+          105 F13, 122 F1.
+Flags (hex): 0x20000 Shift, 0x100000 Command, 0x80000 Option,
+             0x40000 Control, 0x800000 Fn.  Shift+Command = 0x120000.
 See README.md for the full investigation and setup.
 """
 import argparse, os, signal, subprocess, sys, time
@@ -37,10 +41,19 @@ def logmsg(s):
     with open(LOGFILE, "a") as f:
         f.write(line + "\n")
 
-def post(action, kc):
-    r = subprocess.run([KEYPOST, action, str(kc)], capture_output=True, text=True)
+def post(action, kc, flags=0):
+    argv = [KEYPOST, action, str(kc)]
+    if flags:
+        argv.append(hex(flags))
+    r = subprocess.run(argv, capture_output=True, text=True)
     if r.returncode != 0 or "NO_POST_ACCESS" in r.stderr:
-        logmsg(f"keypost {action} {kc} FAILED: {r.stderr.strip()}")
+        logmsg(f"keypost {action} {kc} flags={flags:#x} FAILED: {r.stderr.strip()}")
+
+# named presets: mode -> (keycode, CGEventFlags)
+PRESETS = {
+    "opt-toggle":     (58,  0x80000),                  # Left Option, hold-to-talk
+    "shift-cmd-f1":   (122, 0x20000 | 0x100000),       # Shift+Command+F1
+}
 
 class Detector:
     def __init__(self, args):
@@ -48,17 +61,17 @@ class Detector:
         self.mode = args.mode
         self.debounce = args.debounce
         self.last = 0.0
-        self.held_key = None
+        self.held = None          # (keycode, flags) currently held, or None
 
-    def _toggle(self, kc):
-        if self.held_key == kc:
-            post("up", kc); self.held_key = None
-            logmsg(f"  -> key {kc} UP")
+    def _toggle(self, kc, flags):
+        if self.held == (kc, flags):
+            post("up", kc, flags); self.held = None
+            logmsg(f"  -> key {kc} flags={flags:#x} UP")
         else:
-            if self.held_key is not None:
-                post("up", self.held_key)
-            post("down", kc); self.held_key = kc
-            logmsg(f"  -> key {kc} DOWN")
+            if self.held is not None:
+                post("up", self.held[0], self.held[1])
+            post("down", kc, flags); self.held = (kc, flags)
+            logmsg(f"  -> key {kc} flags={flags:#x} DOWN")
 
     def fire(self):
         now = time.time()
@@ -69,15 +82,21 @@ class Detector:
         m = self.mode
         if m == "log":
             pass
-        elif m == "opt-toggle":
-            self._toggle(58)
-        elif m.startswith("key-toggle:"):
-            self._toggle(int(m.split(":", 1)[1]))
-        elif m.startswith("key-tap:"):
-            kc = int(m.split(":", 1)[1]); post("tap", kc)
-            logmsg(f"  -> key {kc} TAP")
+        elif m in PRESETS:
+            kc, flags = PRESETS[m]
+            self._toggle(kc, flags)
+        elif m.startswith("key-toggle:") or m.startswith("key-tap:"):
+            kind, _, spec = m.partition(":")
+            parts = spec.split(":")
+            kc = int(parts[0])
+            flags = int(parts[1], 0) if len(parts) > 1 else 0
+            if kind == "key-toggle":
+                self._toggle(kc, flags)
+            else:
+                post("tap", kc, flags)
+                logmsg(f"  -> key {kc} flags={flags:#x} TAP")
         elif m == "fn2":
-            post("tap", 63); time.sleep(0.15); post("tap", 63)
+            post("tap", 63, 0x800000); time.sleep(0.15); post("tap", 63, 0x800000)
             logmsg("  -> Fn x2 (dictation toggle)")
         elif m.startswith("cmd:"):
             cmd = m[4:]
@@ -87,8 +106,8 @@ class Detector:
             logmsg(f"  -> unknown mode {m}")
 
     def cleanup(self):
-        if self.held_key is not None:
-            post("up", self.held_key); self.held_key = None
+        if self.held is not None:
+            post("up", self.held[0], self.held[1]); self.held = None
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)

@@ -35,10 +35,21 @@ Detection is **observation, not interception**: the original voice-assistant act
 |---|---|
 | `--mode log` | Record detections to `detector.log` only |
 | `--mode opt-toggle` | Toggle-hold Left Option (keycode 58) — Typeless / Superwhisper style |
-| `--mode key-toggle:<kc>` | Toggle-hold any key. 59/62 Ctrl, 56/60 Cmd, 58/61 Option, 63 Fn, 105 F13 |
-| `--mode key-tap:<kc>` | Tap any key once per detection |
+| `--mode shift-cmd-f1` | Toggle-hold **⇧⌘F1** (keycode 122) — hold-to-talk apps bound to that chord |
+| `--mode key-toggle:<kc>[:<flags>]` | Toggle-hold any key or chord. 59/62 Ctrl, 55/54 Cmd, 56/60 Shift, 58/61 Option, 63 Fn, 105 F13, 122 F1 |
+| `--mode key-tap:<kc>[:<flags>]` | Tap any key or chord once per detection |
 | `--mode fn2` | Tap Fn twice (macOS Dictation, if its shortcut is Fn) |
 | `--mode cmd:<command>` | Run any shell command, e.g. `--mode 'cmd:open -a Superwhisper'` or `--mode 'cmd:shortcuts run "Toggle Dictation"'` |
+
+`<flags>` is a hex `CGEventFlags` mask for chords: `0x20000` Shift, `0x100000` Command, `0x80000` Option, `0x40000` Control, `0x800000` Fn. So ⇧⌘F1 is `key-tap:122:0x120000`:
+
+```sh
+./detector.py --mode shift-cmd-f1                 # toggle-hold ⇧⌘F1
+./detector.py --mode 'key-tap:122:0x120000'       # tap ⇧⌘F1
+./detector.py --mode 'key-toggle:122:0x120000'    # same as shift-cmd-f1
+```
+
+Chord posting is exact: modifier `flagsChanged` events are sent around the key event and released afterwards, so no modifier is left stuck.
 
 The buds' address can also be set via the `BUDS_ADDRESS` env var. Find yours with:
 
@@ -94,7 +105,7 @@ Full experiment log with raw excerpts: [FINDINGS.md](FINDINGS.md). Summary:
 ## Files
 
 - `detector.py` — log tailer + action dispatch (restart-on-crash, 0.8s debounce)
-- `keypost.c` — tiny CGEvent key poster (`down|up|tap <keycode>`)
+- `keypost.c` — CGEvent key/chord poster (`down|up|tap <keycode> [flags]`)
 - `build.sh` — builds `keypost`
 - `FINDINGS.md` — raw experiment captures and decoding
 
